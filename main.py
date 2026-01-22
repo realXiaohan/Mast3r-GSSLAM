@@ -229,6 +229,7 @@ if __name__ == "__main__":
     fps_timer = time.time()
 
     frames = []
+    all_frame_poses = []  # Store poses for all frames: [(frame_id, T_WC), ...]
 
     while True:
         mode = states.get_mode()
@@ -270,6 +271,8 @@ if __name__ == "__main__":
             states.queue_global_optimization(len(keyframes) - 1)
             states.set_mode(Mode.TRACKING)
             states.set_frame(frame)
+            # Save pose for this frame
+            all_frame_poses.append((i, frame.T_WC))
             i += 1
             continue
 
@@ -278,6 +281,9 @@ if __name__ == "__main__":
             if try_reloc:
                 states.set_mode(Mode.RELOC)
             states.set_frame(frame)
+            # Save pose for this frame (after tracking, even if track failed)
+            # frame.T_WC is updated by tracker.track() if successful, otherwise keeps previous pose
+            all_frame_poses.append((i, frame.T_WC))
 
         elif mode == Mode.RELOC:
             X, C = mast3r_inference_mono(model, frame)
@@ -290,6 +296,10 @@ if __name__ == "__main__":
                     if states.reloc_sem.value == 0:
                         break
                 time.sleep(0.01)
+            # In RELOC mode, we don't add new keyframes
+            add_new_kf = False
+            # Save pose for this frame (after reloc)
+            all_frame_poses.append((i, frame.T_WC))
 
         else:
             raise Exception("Invalid mode")
@@ -303,6 +313,7 @@ if __name__ == "__main__":
                     if len(states.global_optimizer_tasks) == 0:
                         break
                 time.sleep(0.01)
+        
         # log time
         if i % 30 == 0:
             FPS = i / (time.time() - fps_timer)
@@ -311,7 +322,12 @@ if __name__ == "__main__":
 
     if dataset.save_results:
         save_dir, seq_name = eval.prepare_savedir(args, dataset)
-        eval.save_traj(save_dir, f"{seq_name}.txt", dataset.timestamps, keyframes)
+        # Save all frame poses instead of just keyframes
+        intrinsics = dataset.camera_intrinsics if use_calib and has_calib else None
+        print(f"Total frames processed: {i}")
+        print(f"Total poses saved: {len(all_frame_poses)}")
+        print(f"Dataset has {len(dataset)} frames")
+        eval.save_traj_all_frames(save_dir, f"{seq_name}.txt", dataset.timestamps, all_frame_poses, intrinsics)
         eval.save_reconstruction(
             save_dir,
             f"{seq_name}.ply",
