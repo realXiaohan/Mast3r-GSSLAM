@@ -44,6 +44,50 @@ def save_traj(
             f.write(f"{t} {x} {y} {z} {qx} {qy} {qz} {qw}\n")
 
 
+def save_traj_all_frames(
+    logdir,
+    logfile,
+    timestamps,
+    all_frame_poses,
+    intrinsics: Optional[Intrinsics] = None,
+):
+    """
+    Save trajectory for all frames (not just keyframes).
+    
+    Args:
+        logdir: Directory to save the trajectory file
+        logfile: Name of the trajectory file
+        timestamps: List of timestamps for each frame
+        all_frame_poses: List of tuples (frame_id, T_WC) for all frames
+        intrinsics: Optional camera intrinsics for pose refinement
+    """
+    logdir = pathlib.Path(logdir)
+    logdir.mkdir(exist_ok=True, parents=True)
+    logfile = logdir / logfile
+    
+    # Sort by frame_id to ensure correct order
+    all_frame_poses_sorted = sorted(all_frame_poses, key=lambda x: x[0])
+    
+    print(f"Saving {len(all_frame_poses_sorted)} frame poses to {logfile}")
+    print(f"Expected {len(timestamps)} frames in dataset")
+    
+    with open(logfile, "w") as f:
+        for frame_id, T_WC in all_frame_poses_sorted:
+            if frame_id >= len(timestamps):
+                print(f"Warning: frame_id {frame_id} >= len(timestamps) {len(timestamps)}, skipping")
+                continue
+            t = timestamps[frame_id]
+            if intrinsics is None:
+                T_WC_se3 = as_SE3(T_WC)
+            else:
+                # For all frames, we don't have a Frame object with calibration info
+                # So we just use the pose directly if intrinsics is provided
+                # This might need adjustment based on your calibration refinement logic
+                T_WC_se3 = as_SE3(T_WC)
+            x, y, z, qx, qy, qz, qw = T_WC_se3.data.numpy().reshape(-1)
+            f.write(f"{t} {x} {y} {z} {qx} {qy} {qz} {qw}\n")
+
+
 def save_reconstruction(savedir, filename, keyframes, c_conf_threshold):
     savedir = pathlib.Path(savedir)
     savedir.mkdir(exist_ok=True, parents=True)
